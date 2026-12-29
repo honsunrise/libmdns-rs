@@ -1,0 +1,17 @@
+{
+  "name": "nsh-mdns-service-discovery-example",
+  "id": "dev.nsh.mdns.example.discovery",
+  "version": "1.0.0",
+  "build": 1,
+  "capabilities": {
+    "windows": true,
+    "network": {
+      "sockets": ["224.0.0.251:5353", "[ff02::fb]:5353"]
+    }
+  },
+  "dependencies": {
+    "nsh-mdns": {
+      "path": "../.."
+    }
+  }
+}
