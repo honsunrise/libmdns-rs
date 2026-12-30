@@ -1,8 +1,11 @@
 use std::fmt;
 
-use nsh_core::element::{JsError, codes};
+/// Stable error code for capability or access denials.
+pub const ERR_ACCESS_DENIED: &str = "ERR_ACCESS_DENIED";
+/// Stable error code for discovery or operation timeouts.
+pub const ERR_TIMED_OUT: &str = "ETIMEDOUT";
 
-/// Errors produced by `nsh-mdns` operations.
+/// Errors produced by `libmdns-rs` operations.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MdnsError {
     /// Invalid service type, instance name, TXT record, or address input.
@@ -27,8 +30,8 @@ impl MdnsError {
     pub fn code(&self) -> &'static str {
         match self {
             Self::InvalidInput(_) => "EINVAL",
-            Self::AccessDenied { .. } => codes::ACCESS_DENIED,
-            Self::TimedOut(_) => codes::TIMED_OUT,
+            Self::AccessDenied { .. } => ERR_ACCESS_DENIED,
+            Self::TimedOut(_) => ERR_TIMED_OUT,
             Self::NotFound(_) => "ENOENT",
             Self::Daemon(_) => "EIO",
         }
@@ -47,17 +50,3 @@ impl fmt::Display for MdnsError {
 }
 
 impl std::error::Error for MdnsError {}
-
-impl From<MdnsError> for JsError {
-    fn from(err: MdnsError) -> Self {
-        match err {
-            MdnsError::InvalidInput(msg) => JsError::Type(msg).with_code("EINVAL"),
-            MdnsError::AccessDenied { message, resource } => {
-                JsError::access_denied(message, "network", resource)
-            },
-            MdnsError::TimedOut(msg) => JsError::Error(msg).with_code(codes::TIMED_OUT),
-            MdnsError::NotFound(msg) => JsError::Error(msg).with_code("ENOENT"),
-            MdnsError::Daemon(msg) => JsError::Error(msg).with_code("EIO"),
-        }
-    }
-}

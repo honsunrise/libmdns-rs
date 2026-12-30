@@ -40,10 +40,15 @@ jobs:
           taplo format --check
           cargo fmt --all -- --check
 
-      - name: Check docs and package
+      - name: Check docs, dependency boundary, and package
         run: |
-          cargo doc --no-deps
-          cargo package --list
+          RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+          cargo tree -p libmdns-rs --edges normal | tee /tmp/libmdns-rs-tree.txt
+          ! grep -q 'nsh-core' /tmp/libmdns-rs-tree.txt
+          cargo package -p libmdns-rs --list | tee /tmp/libmdns-rs-pkg.list
+          grep -qx 'LICENSE-APACHE' /tmp/libmdns-rs-pkg.list
+          cargo package -p nsh-mdns --list | tee /tmp/nsh-mdns-pkg.list
+          grep -qx 'LICENSE-APACHE' /tmp/nsh-mdns-pkg.list
 
   test:
     name: test (${{ matrix.os }})
@@ -61,10 +66,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Run Clippy
+        shell: bash
         run: |
-          cargo check --lib --locked
-          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Run tests
+      - name: Run tests (workspace, standalone core, and headless TSX example E2E)
+        shell: bash
         run: |
-          cargo test --locked
+          cargo test --workspace

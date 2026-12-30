@@ -63,7 +63,8 @@ fn build_shared_runtime() -> std::io::Result<tokio::runtime::Runtime> {
         .build()
 }
 
-pub(crate) fn shared_runtime() -> Result<&'static tokio::runtime::Runtime, MdnsError> {
+/// Lazily initializes and returns the shared Tokio runtime used for background mDNS tasks.
+pub fn shared_runtime() -> Result<&'static tokio::runtime::Runtime, MdnsError> {
     if let Some(rt) = SHARED_RUNTIME.get() {
         return Ok(rt);
     }
@@ -97,12 +98,14 @@ pub(crate) fn shared_runtime() -> Result<&'static tokio::runtime::Runtime, MdnsE
         .ok_or_else(|| MdnsError::Daemon("failed to initialize nsh-mdns Tokio runtime".to_owned()))
 }
 
-pub(crate) fn existing_shared_runtime() -> Option<&'static tokio::runtime::Runtime> {
+/// Returns the shared Tokio runtime if it has already been initialized.
+pub fn existing_shared_runtime() -> Option<&'static tokio::runtime::Runtime> {
     SHARED_RUNTIME.get()
 }
 
+/// Validated and normalized DNS-SD service registration payload ready for daemon submission.
 #[derive(Clone)]
-pub(crate) struct PreparedRegister {
+pub struct PreparedRegister {
     service_type: String,
     instance_name: String,
     host_name: String,
@@ -116,7 +119,8 @@ impl PreparedRegister {
         self.parsed_ips.is_none()
     }
 
-    pub(crate) fn validate_families(&self, families: MdnsAddressFamilies) -> Result<(), MdnsError> {
+    /// Verifies that any explicit IP addresses in this registration belong to `families`.
+    pub fn validate_families(&self, families: MdnsAddressFamilies) -> Result<(), MdnsError> {
         if let Some(ips) = &self.parsed_ips {
             for ip in ips {
                 if !families.allows_ip(*ip) {
@@ -156,7 +160,7 @@ impl PreparedRegister {
 }
 
 /// Validates and normalizes `config` without requiring an active daemon.
-pub(crate) fn validate_register_config(config: &MdnsRegisterConfig) -> Result<PreparedRegister, MdnsError> {
+pub fn validate_register_config(config: &MdnsRegisterConfig) -> Result<PreparedRegister, MdnsError> {
     let service_type = validate_service_type(&config.service_type)?;
     validate_instance_name(&config.instance_name)?;
     if config.port == 0 {
@@ -194,20 +198,30 @@ struct RegistryState {
     recent_unregisters: HashMap<String, Instant>,
 }
 
-pub(crate) enum UnregisterAttempt {
+/// Outcome of attempting to unregister a service on a [`DaemonHandle`].
+pub enum UnregisterAttempt {
+    /// Service was unregistered by the daemon.
     Unregistered,
+    /// Service was not owned by the expected generation or was no longer registered.
     NotOwnedOrGone,
+    /// Daemon command queue was temporarily full; caller retains ownership and may retry.
     QueueFull(MdnsError),
+    /// Unregister failed due to a daemon or shutdown error.
     Failed(MdnsError),
 }
 
-pub(crate) enum StopBrowseAttempt {
+/// Outcome of attempting to stop browsing a service type on a [`DaemonHandle`].
+pub enum StopBrowseAttempt {
+    /// Browse subscription was stopped or the daemon is already closed.
     Stopped,
+    /// Daemon command queue was temporarily full; caller may retry.
     QueueFull(MdnsError),
+    /// Stopping the browse failed due to invalid input or a daemon error.
     Failed(MdnsError),
 }
 
-pub(crate) fn service_registry_key(name: &str) -> String {
+/// Normalizes a service fullname into the registry key used by `mdns-sd`.
+pub fn service_registry_key(name: &str) -> String {
     // Matches `mdns-sd 0.23.1` (`register_service` / `unregister`), which keys `my_services`
     // using Unicode `str::to_lowercase()`.
     name.to_lowercase()
@@ -327,13 +341,13 @@ impl DaemonHandle {
     }
 
     /// Pure atomic state check safe to invoke while holding `self.registry`.
-    pub(crate) fn is_closed_atomic(&self) -> bool {
+    pub fn is_closed_atomic(&self) -> bool {
         self.state.load(Ordering::Acquire) != STATE_OPEN
     }
 
     /// Checks whether the underlying daemon thread is still alive, marking this handle
     /// closed if upstream reports `DaemonShutdown`.
-    pub(crate) fn is_alive(&self) -> bool {
+    pub fn is_alive(&self) -> bool {
         if self.is_closed_atomic() {
             return false;
         }
@@ -362,7 +376,8 @@ impl DaemonHandle {
         Ok(info)
     }
 
-    pub(crate) fn register_prepared_with_generation(
+    /// Registers a pre-validated service payload and returns its public info and generation token.
+    pub fn register_prepared_with_generation(
         &self,
         mut prepared: PreparedRegister,
     ) -> Result<(MdnsServiceInfo, u64), MdnsError> {
@@ -474,7 +489,8 @@ impl DaemonHandle {
         }
     }
 
-    pub(crate) fn try_unregister_if_generation(
+    /// Attempts to unregister `fullname` only if its active registration matches `expected_generation`.
+    pub fn try_unregister_if_generation(
         &self,
         fullname: &str,
         expected_generation: u64,
@@ -578,7 +594,8 @@ impl DaemonHandle {
         }
     }
 
-    pub(crate) fn try_stop_browse(&self, service_type: &str) -> StopBrowseAttempt {
+    /// Attempts to stop browsing `service_type`, distinguishing queue pressure from fatal errors.
+    pub fn try_stop_browse(&self, service_type: &str) -> StopBrowseAttempt {
         if self.is_closed_atomic() {
             return StopBrowseAttempt::Stopped;
         }
@@ -630,7 +647,7 @@ impl DaemonHandle {
     /// empty and `handle_counter` is zero, then shuts down the daemon outside the lock.
     ///
     /// Returns `true` if this call claimed shutdown of the daemon.
-    pub(crate) fn close_if_idle(&self, handle_counter: &AtomicUsize) -> bool {
+    pub fn close_if_idle(&self, handle_counter: &AtomicUsize) -> bool {
         let should_shutdown = {
             let mut reg = self.registry.lock().unwrap_or_else(|e| e.into_inner());
             if !reg.entries.is_empty() || handle_counter.load(Ordering::Acquire) != 0 {
@@ -1150,7 +1167,8 @@ pub async fn collect_resolved_events(
         .collect())
 }
 
-fn map_service_event(event: ServiceEvent, normalized_service_type: &str) -> Option<MdnsEvent> {
+/// Converts an upstream `mdns_sd` [`ServiceEvent`] into a public [`MdnsEvent`].
+pub fn map_service_event(event: ServiceEvent, normalized_service_type: &str) -> Option<MdnsEvent> {
     match event {
         ServiceEvent::SearchStarted(_) => Some(MdnsEvent {
             kind: MdnsEventKind::SearchStarted,

@@ -1,6 +1,5 @@
 use std::collections::{HashMap, HashSet};
 
-use nsh_core::element::System;
 use serde::{Deserialize, Serialize};
 
 use crate::error::MdnsError;
@@ -20,7 +19,7 @@ const DNS_HEADER_BYTES: usize = 12;
 const DNS_RR_FIXED_BYTES: usize = 10;
 
 /// Information about a discovered or registered DNS-SD service.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, nsh_core::prelude::JsObject)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MdnsServiceInfo {
     /// Fully qualified instance name (`<instance>._<service>._tcp.local.`).
     pub fullname: String,
@@ -42,7 +41,7 @@ pub struct MdnsServiceInfo {
 }
 
 /// Kind of event emitted while browsing for mDNS services.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, nsh_core::prelude::PropEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MdnsEventKind {
     /// A new service instance was discovered before resolution completed.
     Found,
@@ -57,7 +56,7 @@ pub enum MdnsEventKind {
 }
 
 /// Event delivered to mDNS browse listeners.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, nsh_core::prelude::JsObject)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MdnsEvent {
     /// Event kind.
     pub kind: MdnsEventKind,
@@ -70,7 +69,7 @@ pub struct MdnsEvent {
 }
 
 /// Configuration for registering a DNS-SD service via mDNS.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, nsh_core::prelude::JsObject)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MdnsRegisterConfig {
     /// DNS-SD service type (`_<name>._tcp.local.` or `_<name>._udp.local.`).
     pub service_type: String,
@@ -279,46 +278,4 @@ impl MdnsAddressFamilies {
             std::net::IpAddr::V6(_) => self.ipv6,
         }
     }
-}
-
-/// Checks NSH connection policy and network socket capabilities for mDNS multicast traffic,
-/// returning the exact set of authorized address families (IPv4, IPv6, or both).
-pub fn authorize_mdns(sys: &System, port: u16) -> Result<MdnsAddressFamilies, nsh_core::element::JsError> {
-    let v4_target = format!("{MDNS_IPV4_HOST}:{port}");
-    let v6_target = format!("[{MDNS_IPV6_HOST}]:{port}");
-
-    let v4_access = sys.access.is_unrestricted() || sys.access.allows_socket(MDNS_IPV4_HOST, port);
-    let v6_access = sys.access.is_unrestricted() || sys.access.allows_socket(MDNS_IPV6_HOST, port);
-
-    if !v4_access && !v6_access {
-        sys.check_connection(&v4_target)?;
-        return Err(nsh_core::element::JsError::access_denied(
-            format!(
-                "mDNS multicast access requires `capabilities.network.sockets` to include `{MDNS_IPV4_HOST}:{port}` or `[{MDNS_IPV6_HOST}]:{port}`"
-            ),
-            "network",
-            v4_target,
-        ));
-    }
-
-    let v4_conn = if v4_access {
-        sys.check_connection(&v4_target)
-    } else {
-        Ok(())
-    };
-    let v6_conn = if v6_access {
-        sys.check_connection(&v6_target)
-    } else {
-        Ok(())
-    };
-
-    let ipv4 = v4_access && v4_conn.is_ok();
-    let ipv6 = v6_access && v6_conn.is_ok();
-
-    if !ipv4 && !ipv6 {
-        v4_conn?;
-        v6_conn?;
-    }
-
-    Ok(MdnsAddressFamilies { ipv4, ipv6 })
 }

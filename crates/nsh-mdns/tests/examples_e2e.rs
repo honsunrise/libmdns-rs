@@ -1,5 +1,7 @@
 //! Headless NSH E2E test verifying the example application under `examples/service-discovery/`.
 
+#![cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+
 use std::path::{Path, PathBuf};
 
 use nsh_testing::{TestRun, TestStatus, compiler, run_file};

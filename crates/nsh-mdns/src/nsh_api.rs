@@ -12,7 +12,7 @@ use nsh_core::element::{
 use nsh_core::prelude::*;
 use tokio::sync::{mpsc, watch};
 
-use crate::error::MdnsError;
+use crate::error::{MdnsError, error_to_js};
 use crate::service::{
     DaemonHandle, PreparedRegister, StopBrowseAttempt, UnregisterAttempt, existing_shared_runtime,
     resolve_once_on_port_with_families, service_registry_key, shared_runtime, spawn_event_forwarder,
@@ -412,7 +412,7 @@ impl MdnsBrowser {
     /// Creates a new mDNS browser after verifying network permissions.
     pub fn new(sys: System) -> Result<Self, JsError> {
         let families = authorize_mdns(&sys, MDNS_PORT)?;
-        Ok(Self::bind_port_with_families(MDNS_PORT, families)?)
+        Self::bind_port_with_families(MDNS_PORT, families).map_err(error_to_js)
     }
 
     /// Starts browsing for `service_type`, invoking `listener` on the engine thread.
@@ -425,7 +425,8 @@ impl MdnsBrowser {
         listener: Callback<GuardedMdnsEvent>,
         cx: CallCx<'_>,
     ) -> Result<Stop, JsError> {
-        let (async_rx, loop_stop_rx, loop_stopped, base_stop) = self.start_browse(&service_type)?;
+        let (async_rx, loop_stop_rx, loop_stopped, base_stop) =
+            self.start_browse(&service_type).map_err(error_to_js)?;
         let delivery_slot: Rc<RefCell<Option<Spawned<()>>>> = Rc::new(RefCell::new(None));
         let cx_slot = Rc::clone(&delivery_slot);
         let cx_stopped = Arc::clone(&loop_stopped);
@@ -450,7 +451,7 @@ impl MdnsBrowser {
 
     /// Stops an active browse subscription for `service_type`.
     pub fn stop_browse(&mut self, service_type: String) -> Result<(), JsError> {
-        let normalized = validate_service_type(&service_type)?;
+        let normalized = validate_service_type(&service_type).map_err(error_to_js)?;
         let retry_target = {
             let mut subs = self.subscriptions.lock().unwrap_or_else(|e| e.into_inner());
             let Some(active) = subs.get_mut(&normalized) else {
@@ -475,7 +476,7 @@ impl MdnsBrowser {
                 },
                 StopBrowseAttempt::Failed(err) => {
                     subs.remove(&normalized);
-                    return Err(err.into());
+                    return Err(error_to_js(err));
                 },
             }
         };
@@ -487,7 +488,7 @@ impl MdnsBrowser {
                 sub_id,
             );
         }
-        Err(retry_target.1.into())
+        Err(error_to_js(retry_target.1))
     }
 
     /// Closes the browser and shuts down its underlying mDNS daemon.
@@ -534,9 +535,9 @@ impl MdnsAdvertiser {
     /// Creates an advertiser bound to a custom non-zero UDP `port` within `sys`.
     pub fn new_on_port(sys: System, port: u16) -> Result<Self, JsError> {
         if port == 0 {
-            return Err(
-                MdnsError::InvalidInput("mDNS UDP port must be between 1 and 65535".to_owned()).into()
-            );
+            return Err(error_to_js(MdnsError::InvalidInput(
+                "mDNS UDP port must be between 1 and 65535".to_owned(),
+            )));
         }
         let families = authorize_mdns(&sys, port)?;
         let local = sys.locals.get::<MdnsLocal>();
@@ -558,11 +559,11 @@ impl MdnsAdvertiser {
 
     fn active_local(&mut self) -> Result<Rc<MdnsLocal>, JsError> {
         if self.closed {
-            return Err(MdnsError::Daemon("mDNS advertiser is closed".to_owned()).into());
+            return Err(error_to_js(MdnsError::Daemon("mDNS advertiser is closed".to_owned())));
         }
         let Some(local) = self.local.upgrade().filter(|local| !local.is_closed()) else {
             self.close();
-            return Err(MdnsError::Daemon("mDNS advertiser is closed".to_owned()).into());
+            return Err(error_to_js(MdnsError::Daemon("mDNS advertiser is closed".to_owned())));
         };
         Ok(local)
     }
@@ -578,9 +579,11 @@ impl MdnsAdvertiser {
     /// Registers a service on the local network and returns its resolved metadata.
     pub fn register(&mut self, config: MdnsRegisterConfig) -> Result<MdnsServiceInfo, JsError> {
         let local = self.active_local()?;
-        let prepared = validate_register_config(&config)?;
-        prepared.validate_families(self.families)?;
-        let (info, generation, daemon) = local.register_prepared(self.port, self.families, prepared)?;
+        let prepared = validate_register_config(&config).map_err(error_to_js)?;
+        prepared.validate_families(self.families).map_err(error_to_js)?;
+        let (info, generation, daemon) = local
+            .register_prepared(self.port, self.families, prepared)
+            .map_err(error_to_js)?;
         self.owned_services.insert(
             service_registry_key(&info.fullname),
             OwnedService {
@@ -597,18 +600,22 @@ impl MdnsAdvertiser {
         let local = self.active_local()?;
         let key = service_registry_key(&fullname);
         let Some(owned) = self.owned_services.get(&key) else {
-            return Err(MdnsError::NotFound(format!("service `{fullname}` is not registered")).into());
+            return Err(error_to_js(MdnsError::NotFound(format!(
+                "service `{fullname}` is not registered"
+            ))));
         };
         let Some(daemon) = owned.daemon.upgrade() else {
             self.owned_services.remove(&key);
-            return Err(MdnsError::NotFound(format!("service `{fullname}` is not registered")).into());
+            return Err(error_to_js(MdnsError::NotFound(format!(
+                "service `{fullname}` is not registered"
+            ))));
         };
         let expected_gen = owned.generation;
         let cache_key = (self.port, self.families);
         if daemon.is_closed_atomic() {
             local.clear_if_same(cache_key, &daemon);
             self.owned_services.remove(&key);
-            return Err(MdnsError::Daemon("mDNS daemon is closed".to_owned()).into());
+            return Err(error_to_js(MdnsError::Daemon("mDNS daemon is closed".to_owned())));
         }
 
         match daemon.try_unregister_if_generation(&fullname, expected_gen) {
@@ -618,18 +625,20 @@ impl MdnsAdvertiser {
             },
             UnregisterAttempt::NotOwnedOrGone => {
                 self.owned_services.remove(&key);
-                Err(MdnsError::NotFound(format!("service `{fullname}` is not registered")).into())
+                Err(error_to_js(MdnsError::NotFound(format!(
+                    "service `{fullname}` is not registered"
+                ))))
             },
             UnregisterAttempt::QueueFull(err) => {
                 // Command was not enqueued: retain ownership so caller can retry.
-                Err(err.into())
+                Err(error_to_js(err))
             },
             UnregisterAttempt::Failed(err) => {
                 if daemon.is_closed_atomic() {
                     local.clear_if_same(cache_key, &daemon);
                 }
                 self.owned_services.remove(&key);
-                Err(err.into())
+                Err(error_to_js(err))
             },
         }
     }
@@ -745,9 +754,10 @@ impl Mdns {
         sys: System,
     ) -> Result<Stop, JsError> {
         let families = authorize_mdns(&sys, MDNS_PORT)?;
-        let normalized = validate_service_type(&service_type)?;
-        let daemon = Arc::new(DaemonHandle::bind_port_with_families(MDNS_PORT, families)?);
-        let (normalized, rx) = daemon.browse(&normalized)?;
+        let normalized = validate_service_type(&service_type).map_err(error_to_js)?;
+        let daemon =
+            Arc::new(DaemonHandle::bind_port_with_families(MDNS_PORT, families).map_err(error_to_js)?);
+        let (normalized, rx) = daemon.browse(&normalized).map_err(error_to_js)?;
         let (tx, async_rx) = mpsc::unbounded_channel::<MdnsEvent>();
         let (stop_tx, loop_stop_rx) = watch::channel(false);
         let stopped = Arc::new(AtomicBool::new(false));
@@ -768,7 +778,7 @@ impl Mdns {
                 let _ = daemon.stop_browse(&normalized);
                 daemon.close();
             }
-            return Err(err.into());
+            return Err(error_to_js(err));
         }
 
         let delivery_slot: Rc<RefCell<Option<Spawned<()>>>> = Rc::new(RefCell::new(None));
@@ -799,10 +809,12 @@ impl Mdns {
     /// Registers a service on the VM-scoped mDNS advertiser.
     pub fn register(config: MdnsRegisterConfig, sys: System) -> Result<MdnsServiceInfo, JsError> {
         let families = authorize_mdns(&sys, MDNS_PORT)?;
-        let prepared = validate_register_config(&config)?;
-        prepared.validate_families(families)?;
+        let prepared = validate_register_config(&config).map_err(error_to_js)?;
+        prepared.validate_families(families).map_err(error_to_js)?;
         let local = sys.locals.get::<MdnsLocal>();
-        let (info, _generation, _daemon) = local.register_prepared(MDNS_PORT, families, prepared)?;
+        let (info, _generation, _daemon) = local
+            .register_prepared(MDNS_PORT, families, prepared)
+            .map_err(error_to_js)?;
         Ok(info)
     }
 
@@ -820,7 +832,8 @@ impl Mdns {
             families,
             Duration::from_millis(u64::from(timeout_ms)),
         )
-        .await?;
+        .await
+        .map_err(error_to_js)?;
         Ok(services)
     }
 }

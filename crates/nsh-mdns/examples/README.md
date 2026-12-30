@@ -11,7 +11,7 @@ Standalone [Native Shell (NSH)](https://nsh.dev) (`0.11.1`) TSX application demo
 Add `nsh-mdns` to your app's `nsh.json` via the NSH CLI:
 
 ```sh
-nsh add --path /path/to/nsh-mdns
+nsh add --path /path/to/libmdns-rs/crates/nsh-mdns
 ```
 
 Sandboxed apps must declare the mDNS multicast UDP socket target(s) in `capabilities.network.sockets`:
@@ -37,7 +37,7 @@ Sandboxed apps must declare the mDNS multicast UDP socket target(s) in `capabili
 Launch the interactive example with the NSH CLI:
 
 ```sh
-devenv shell -- nsh run examples/service-discovery
+devenv shell -- nsh run crates/nsh-mdns/examples/service-discovery
 ```
 
 ## Automated Headless Verification
@@ -45,5 +45,5 @@ devenv shell -- nsh run examples/service-discovery
 The example application (`App.tsx` and `App.test.tsx`) is verified end-to-end by the integration test suite:
 
 ```sh
-devenv shell -- cargo test --locked --test examples_e2e
+devenv shell -- cargo test -p nsh-mdns --test examples_e2e
 ```

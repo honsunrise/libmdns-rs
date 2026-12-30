@@ -1,0 +1,64 @@
+[package]
+name = "nsh-mdns"
+version = "0.1.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Multicast DNS (RFC 6762) and DNS-SD (RFC 6763) service discovery and advertisement for Native Shell (nshm)"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["nsh", "nshm", "mdns", "dns-sd", "zeroconf"]
+categories = ["network-programming"]
+readme = "../../README.md"
+include = [
+  "/src/**",
+  "/tests/**",
+  "/examples/README.md",
+  "/examples/service-discovery/*.ts",
+  "/examples/service-discovery/*.tsx",
+  "/examples/service-discovery/*.json",
+  "/LICENSE-APACHE",
+  "/Cargo.toml",
+  "/nsh.json",
+]
+
+[package.metadata.nsh.ios.infoPlist]
+NSLocalNetworkUsageDescription = "Discover and advertise services on the local network."
+
+[package.metadata.nsh.macos.infoPlist]
+NSLocalNetworkUsageDescription = "Discover and advertise services on the local network."
+
+[package.metadata.nsh.android]
+permissions = [
+  "android.permission.CHANGE_WIFI_MULTICAST_STATE",
+  "android.permission.INTERNET",
+]
+
+[dependencies]
+libmdns-rs = { version = "=0.1.1", path = "../.." }
+mdns-sd = "0.23"
+nsh-core = { version = "=0.11.1", default-features = false }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = [
+  "macros",
+  "rt",
+  "rt-multi-thread",
+  "sync",
+  "time",
+] }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
+nsh-core = { version = "=0.11.1", features = ["declarations"] }
+nsh-engine = { version = "=0.11.1", default-features = false, features = [
+  "js-core",
+] }
+nsh-testing = { version = "=0.11.1", default-features = false, features = [
+  "bundle",
+] }
+
+[lints]
+workspace = true
