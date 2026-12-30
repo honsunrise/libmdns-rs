@@ -73,7 +73,7 @@ const info = advertiser.register({
 
 ## Examples
 
-A standalone Native Shell (`0.11.1`) TSX example application lives under [`crates/nsh-mdns/examples/`](crates/nsh-mdns/examples/README.md):
+A standalone Native Shell (`0.12.0`) TSX example application lives under [`crates/nsh-mdns/examples/`](crates/nsh-mdns/examples/README.md):
 
 - [`crates/nsh-mdns/examples/service-discovery`](crates/nsh-mdns/examples/service-discovery): Advertise a local `_nshdemo._tcp.local.` service with TXT records via `MdnsAdvertiser`, resolve peers with `Mdns.resolveOnce`, subscribe to live discovery events via `Mdns.browse`, and cleanly tear down on stop or unmount.
 
@@ -115,7 +115,7 @@ This repository uses [devenv](https://devenv.sh/) (native 2.x workflow) with:
 
 - Pinned Rust toolchain in `rust-toolchain.toml` (`1.99.1`, MSRV `1.97`) via `oxalica/rust-overlay`
 - Nightly `rustfmt` (`RUSTFMT`) and `taplo` for Rust and TOML formatting
-- Native Shell CLI (`nsh 0.11.1`) via [`honsunrise/nsh-nix`](https://github.com/honsunrise/nsh-nix)
+- Native Shell CLI (`nsh 0.12.0`) via [`honsunrise/nsh-nix`](https://github.com/honsunrise/nsh-nix)
 
 Enter the shell or run project commands directly (works identically in CI without direnv):
 

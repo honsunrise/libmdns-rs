@@ -1,6 +1,6 @@
 # nsh-mdns Examples
 
-Standalone [Native Shell (NSH)](https://nsh.dev) (`0.11.1`) TSX application demonstrating local-network mDNS / DNS-SD service advertisement, one-shot resolution, and live browsing with `nsh-mdns`.
+Standalone [Native Shell (NSH)](https://nsh.dev) (`0.12.0`) TSX application demonstrating local-network mDNS / DNS-SD service advertisement, one-shot resolution, and live browsing with `nsh-mdns`.
 
 | Example | APIs Demonstrated | Capabilities |
 | --- | --- | --- |
